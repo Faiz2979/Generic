@@ -1,0 +1,106 @@
+using UnityEngine;
+using Generic.System;
+
+namespace Generic.UI
+{
+    /// <summary>
+    /// Indikator kecil untuk late loading (system yang muncul saat runtime).
+    /// Tidak ditampilkan saat transisi scene, karena LoadingScreen sudah aktif.
+    /// </summary>
+    public class LateLoadingScreen : MonoBehaviour
+    {
+        [Header("UI References")]
+        [SerializeField] private GameObject loadingIndicator;
+
+        [Header("Animation")]
+        [SerializeField] private RectTransform indicator;
+        [SerializeField] private float rotationSpeed = 240f;
+
+        private LoadingSystem _loading;
+        private bool _started;
+
+        private void Awake()
+        {
+            if (loadingIndicator != null)
+                loadingIndicator.SetActive(false);
+        }
+
+        private void Start()
+        {
+            _started = true;
+            Subscribe();
+        }
+
+        private void OnEnable()
+        {
+            if (_started)
+                Subscribe();
+        }
+
+        private void OnDisable()
+        {
+            Unsubscribe();
+            Hide();
+        }
+
+        private void Subscribe()
+        {
+            if (_loading != null)
+                return;
+
+            _loading = LoadingSystem.Instance;
+
+            if (_loading == null)
+                return;
+
+            _loading.OnLateLoadingStarted += Show;
+            _loading.OnLateLoadingComplete += Hide;
+
+            // Layar diaktifkan saat late load sedang berjalan.
+            if (_loading.IsLateLoading)
+                Show();
+        }
+
+        private void Unsubscribe()
+        {
+            if (_loading != null)
+            {
+                _loading.OnLateLoadingStarted -= Show;
+                _loading.OnLateLoadingComplete -= Hide;
+            }
+
+            _loading = null;
+        }
+
+        private void Update()
+        {
+            if (indicator == null || loadingIndicator == null)
+                return;
+
+            if (!loadingIndicator.activeSelf)
+                return;
+
+            indicator.Rotate(
+                Vector3.forward,
+                -rotationSpeed * Time.unscaledDeltaTime
+            );
+        }
+
+        private void Show()
+        {
+            var scenes = SceneSystem.Instance;
+
+            if (scenes != null && scenes.IsTransitioning)
+                return;
+
+            if (loadingIndicator != null)
+                loadingIndicator.SetActive(true);
+        }
+
+        private void Hide()
+        {
+            if (loadingIndicator != null)
+                loadingIndicator.SetActive(false);
+        }
+    }
+}
