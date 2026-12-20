@@ -1,4 +1,3 @@
-
 using System.Collections;
 using System.Collections.Generic;
 using UnityEngine;
@@ -6,6 +5,11 @@ using UnityEngine.Audio;
 
 namespace Generic.System
 {
+    /// <summary>
+    /// Singleton audio system that manages
+    /// dual-source crossfaded music, a pooled SFX/UI <see cref="AudioSource"/> set, and
+    /// linear-to-decibel <see cref="AudioMixer"/> volume controls.
+    /// </summary>
     public class AudioSystem : SystemBehaviour<AudioSystem>
     {
         [Header("Audio Library")]
@@ -154,6 +158,11 @@ namespace Generic.System
         // MUSIC
         // -------------------------
 
+        /// <summary>
+        /// Plays a music entry by ID, crossfading from the currently loudest active music source.
+        /// </summary>
+        /// <param name="id">Identifier of the music entry in <see cref="AudioLibrary"/>.</param>
+        /// <param name="fadeDuration">Override crossfade duration in seconds, or <c>null</c> to use the default.</param>
         public void PlayMusic(
             string id,
             float? fadeDuration = null
@@ -310,6 +319,10 @@ namespace Generic.System
             _musicFadeRoutine = null;
         }
 
+        /// <summary>
+        /// Fades out and stops all active music sources.
+        /// </summary>
+        /// <param name="fadeDuration">Fade-out duration in seconds; <c>0</c> stops immediately.</param>
         public void StopMusic(float fadeDuration = 1f)
         {
             EnsureInitialized();
@@ -372,6 +385,9 @@ namespace Generic.System
             }
         }
 
+        /// <summary>
+        /// Pauses playback on both music deck sources.
+        /// </summary>
         public void PauseMusic()
         {
             EnsureInitialized();
@@ -380,6 +396,9 @@ namespace Generic.System
                 source.Pause();
         }
 
+        /// <summary>
+        /// Resumes playback on both music deck sources.
+        /// </summary>
         public void ResumeMusic()
         {
             EnsureInitialized();
@@ -392,16 +411,29 @@ namespace Generic.System
         // SFX / UI
         // -------------------------
 
+        /// <summary>
+        /// Plays a non-spatial SFX clip once from the audio source pool.
+        /// </summary>
+        /// <param name="id">Identifier of the SFX entry in <see cref="AudioLibrary"/>.</param>
         public void PlaySFX(string id)
         {
             PlayOneShot(id, AudioChannel.SFX, Vector3.zero, false);
         }
 
+        /// <summary>
+        /// Plays a non-spatial UI clip once from the audio source pool.
+        /// </summary>
+        /// <param name="id">Identifier of the UI entry in <see cref="AudioLibrary"/>.</param>
         public void PlayUI(string id)
         {
             PlayOneShot(id, AudioChannel.UI, Vector3.zero, false);
         }
 
+        /// <summary>
+        /// Plays a spatialized SFX clip once at the specified world <paramref name="position"/>.
+        /// </summary>
+        /// <param name="id">Identifier of the SFX entry in <see cref="AudioLibrary"/>.</param>
+        /// <param name="position">World coordinates where the pooled source is placed.</param>
         public void PlaySFXAtPosition(
             string id,
             Vector3 position
@@ -472,21 +504,33 @@ namespace Generic.System
         // MIXER VOLUME
         // -------------------------
 
+        /// <summary>
+        /// Sets the master mixer bus volume from a normalized <c>[0, 1]</c> linear value.
+        /// </summary>
         public void SetMasterVolume(float value)
         {
             SetMixerVolume(masterVolumeParameter, value);
         }
 
+        /// <summary>
+        /// Sets the music mixer bus volume from a normalized <c>[0, 1]</c> linear value.
+        /// </summary>
         public void SetMusicVolume(float value)
         {
             SetMixerVolume(musicVolumeParameter, value);
         }
 
+        /// <summary>
+        /// Sets the SFX mixer bus volume from a normalized <c>[0, 1]</c> linear value.
+        /// </summary>
         public void SetSFXVolume(float value)
         {
             SetMixerVolume(sfxVolumeParameter, value);
         }
 
+        /// <summary>
+        /// Sets the UI mixer bus volume from a normalized <c>[0, 1]</c> linear value.
+        /// </summary>
         public void SetUIVolume(float value)
         {
             SetMixerVolume(uiVolumeParameter, value);

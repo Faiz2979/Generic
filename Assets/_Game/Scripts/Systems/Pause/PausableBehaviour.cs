@@ -5,10 +5,17 @@ using Generic.System;
 
 namespace Generic.Core.Abstract
 {
+    /// <summary>
+    /// Base <see cref="MonoBehaviour"/> that automatically registers with <see cref="PauseSystem"/>
+    /// per scene on enable, guards duplicate pause/resume calls, and auto-resumes before unregistering on disable.
+    /// </summary>
     public abstract class PausableBehaviour : MonoBehaviour, IPausable
     {
         private Scene _registeredScene;
 
+        /// <summary>
+        /// Gets whether this behaviour is currently in a paused state.
+        /// </summary>
         public bool IsPaused { get; private set; }
 
         protected virtual void OnEnable()
@@ -54,7 +61,6 @@ namespace Generic.Core.Abstract
             _registeredScene = default;
         }
 
-        // Dipanggil oleh PauseSystem.
         public void OnPause()
         {
             if (IsPaused)
@@ -64,7 +70,6 @@ namespace Generic.Core.Abstract
             HandlePause();
         }
 
-        // Dipanggil oleh PauseSystem.
         public void OnResume()
         {
             if (!IsPaused)
@@ -74,7 +79,14 @@ namespace Generic.Core.Abstract
             HandleResume();
         }
 
+        /// <summary>
+        /// Executes pause logic when the scene or system pauses.
+        /// </summary>
         protected abstract void HandlePause();
+
+        /// <summary>
+        /// Executes resume logic when the scene or system resumes.
+        /// </summary>
         protected abstract void HandleResume();
     }
 }

@@ -6,10 +6,9 @@ using Generic.System;
 namespace Generic.UI
 {
     /// <summary>
-    /// Layar loading utama. Hanya mendengarkan event:
-    ///  - LoadingSystem : initial loading
-    ///  - SceneSystem   : transisi scene
-    /// Subscribe dilakukan di Start agar tidak bergantung urutan Awake.
+    /// Main loading screen UI controller that subscribes in <c>Start</c> to
+    /// <see cref="LoadingSystem"/> initial load events and <see cref="SceneSystem"/>
+    /// transition events, smoothing progress bar updates with unscaled time.
     /// </summary>
     public class LoadingScreen : MonoBehaviour
     {
@@ -32,7 +31,7 @@ namespace Generic.UI
             _started = true;
             Subscribe();
 
-            // Tampilkan sejak awal selama initial load belum selesai.
+            // Show immediately while initial loading is still pending.
             if (_loading != null && !_loading.IsLoadingComplete)
                 Show("Loading...");
         }
@@ -51,7 +50,7 @@ namespace Generic.UI
         private void Subscribe()
         {
             if (_loading != null || _scenes != null)
-                return; // sudah subscribe
+                return; // Already subscribed.
 
             _loading = LoadingSystem.Instance;
             _scenes = SceneSystem.Instance;
@@ -130,7 +129,6 @@ namespace Generic.UI
             if (statusText != null)
                 statusText.text = status;
         }
-
         public void Hide()
         {
             SetVisible(false);
@@ -142,8 +140,8 @@ namespace Generic.UI
 
         private void HandleLoadingComplete()
         {
-            // Jika scene awal akan dimuat, biarkan layar tetap tampil
-            // supaya tidak berkedip di antara dua fase.
+            // Keep the overlay visible if the initial scene transition is already running
+            // to avoid flickering between phases.
             if (_scenes != null && _scenes.IsTransitioning)
                 return;
 

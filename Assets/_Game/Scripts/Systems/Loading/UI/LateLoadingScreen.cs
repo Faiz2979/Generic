@@ -4,8 +4,8 @@ using Generic.System;
 namespace Generic.UI
 {
     /// <summary>
-    /// Indikator kecil untuk late loading (system yang muncul saat runtime).
-    /// Tidak ditampilkan saat transisi scene, karena LoadingScreen sudah aktif.
+    /// Compact UI indicator for late-loading <see cref="BaseSystemBehaviour"/> batches
+    /// registered at runtime, suppressed while <see cref="SceneSystem"/> is transitioning.
     /// </summary>
     public class LateLoadingScreen : MonoBehaviour
     {
@@ -56,7 +56,7 @@ namespace Generic.UI
             _loading.OnLateLoadingStarted += Show;
             _loading.OnLateLoadingComplete += Hide;
 
-            // Layar diaktifkan saat late load sedang berjalan.
+            // Show immediately if a late-loading batch is already in progress.
             if (_loading.IsLateLoading)
                 Show();
         }

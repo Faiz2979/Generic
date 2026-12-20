@@ -7,16 +7,16 @@ namespace Generic.System
 {
     public enum SystemState
     {
-        Created,        // Awake selesai, belum diinisialisasi
-        Initializing,   // OnInitialize sedang berjalan
-        Ready,          // OnInitialize + (nanti) PostInitialize aman dipanggil
+        Created,        // Awake finished, not yet initialized
+        Initializing,   // OnInitialize is running
+        Ready,          // OnInitialize + (later) PostInitialize are safe to call
         Failed,         // OnInitialize error / timeout
         Destroyed
     }
 
     /// <summary>
-    /// Daftar semua system yang hidup. System mendaftar sendiri di Awake
-    /// dan keluar di OnDestroy, sehingga LoadingSystem tidak perlu polling.
+    /// Tracks all live systems. Systems self-register in Awake and unregister
+    /// in OnDestroy, so LoadingSystem does not need to poll.
     /// </summary>
     internal static class SystemRegistry
     {
@@ -25,7 +25,7 @@ namespace Generic.System
         public static event Action<BaseSystemBehaviour> Registered;
         public static event Action<BaseSystemBehaviour> Unregistered;
 
-        // Aman jika "Enter Play Mode Options" (domain reload mati) dipakai.
+        // Safe when "Enter Play Mode Options" (domain reload disabled) is enabled.
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
         private static void Reset()
         {
@@ -57,14 +57,14 @@ namespace Generic.System
 
         private bool _registered;
 
-        // Satu-satunya Awake. Subclass memakai OnAwake().
+        // Single Awake entry point; subclasses use OnAwake().
         private void Awake()
         {
             if (!TryClaimInstance())
             {
                 State = SystemState.Destroyed;
                 enabled = false;
-                Destroy(this); // hanya komponen, bukan seluruh GameObject
+                Destroy(this); // component only, not the entire GameObject
                 return;
             }
 
@@ -75,7 +75,7 @@ namespace Generic.System
 
         private void OnDestroy()
         {
-            // Duplikat yang ditolak tidak boleh menyentuh state instance asli.
+            // Rejected duplicates must not touch the active instance's state.
             if (!_registered)
                 return;
 
@@ -98,7 +98,7 @@ namespace Generic.System
             }
         }
 
-        /// <summary>Hook singleton. Return false untuk menolak instance ini.</summary>
+        /// <summary>Singleton hook. Return false to reject this instance.</summary>
         protected virtual bool TryClaimInstance() => true;
         protected virtual void ReleaseInstance() { }
 
@@ -114,6 +114,12 @@ namespace Generic.System
         public virtual void OnSystemDestroy() { }
     }
 
+    /// <summary>
+    /// Singleton-backed Unity system base class for <typeparamref name="T"/> that inherits
+    /// <see cref="BaseSystemBehaviour"/> lifecycle hooks and <see cref="SystemRegistry"/>
+    /// registration, while rejecting duplicate instances on Awake.
+    /// </summary>
+    /// <typeparam name="T">The derived <see cref="SystemBehaviour{T}"/> type itself.</typeparam>
     public abstract class SystemBehaviour<T> : BaseSystemBehaviour where T : SystemBehaviour<T>
     {
         public static T Instance { get; private set; }

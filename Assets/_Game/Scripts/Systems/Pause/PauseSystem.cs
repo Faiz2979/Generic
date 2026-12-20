@@ -1,4 +1,3 @@
-
 using System;
 using System.Collections.Generic;
 using UnityEngine;
@@ -7,6 +6,11 @@ using Generic.Core.Interface;
 
 namespace Generic.System
 {
+    /// <summary>
+    /// Singleton system managing per-scene pause scopes via reference-counted <see cref="PauseToken"/>
+    /// requests. Automatically syncs newly registered <see cref="IPausable"/> members to their scene's
+    /// current pause state and cleans up scopes on scene unload.
+    /// </summary>
     public class PauseSystem : SystemBehaviour<PauseSystem>
     {
         private class PauseScope
@@ -34,6 +38,12 @@ namespace Generic.System
 
         #region Pause Requests
 
+        /// <summary>
+        /// Acquires a pause request for <paramref name="scene"/>, pausing all registered members
+        /// on the first active request. Dispose the returned token to release it.
+        /// </summary>
+        /// <param name="scene">Valid, loaded scene to pause.</param>
+        /// <returns>A <see cref="PauseToken"/> that releases this request, or <c>null</c> if the scene is invalid.</returns>
         public PauseToken RequestPause(Scene scene)
         {
             if (!scene.IsValid() || !scene.isLoaded)
@@ -70,7 +80,7 @@ namespace Generic.System
             if (!scope.Requests.Remove(requestId))
                 return;
 
-            // Resume hanya jika request terakhir sudah dilepas.
+            // Resume only once the last active pause request is released.
             if (scope.Requests.Count == 0 && scope.IsPaused)
                 SetPaused(scope, false);
         }
@@ -79,6 +89,10 @@ namespace Generic.System
 
         #region Registration
 
+        /// <summary>
+        /// Registers <paramref name="target"/> under <paramref name="scene"/>'s pause scope,
+        /// immediately invoking <see cref="IPausable.OnPause"/> if that scene is already paused.
+        /// </summary> 6imjysssss
         public void Register(Scene scene, IPausable target)
         {
             if (!scene.IsValid() || target == null)
@@ -95,7 +109,7 @@ namespace Generic.System
             if (!scope.Members.Add(target))
                 return;
 
-            // Anggota baru langsung mengikuti status scope.
+            // Newly registered members immediately match the scope's current state.
             if (scope.IsPaused)
                 InvokePause(target);
         }
@@ -120,6 +134,9 @@ namespace Generic.System
                 && scope.IsPaused;
         }
 
+        /// <summary>
+        /// Returns the number of active pause requests held for <paramref name="scene"/>.
+        /// </summary>
         public int GetRequestCount(Scene scene)
         {
             if (!scene.IsValid())
@@ -138,7 +155,7 @@ namespace Generic.System
         {
             scope.IsPaused = paused;
 
-            // Snapshot agar aman jika collection berubah saat callback.
+            // Snapshot so callbacks modifying the scope cannot invalidate iteration.
             var members = new List<IPausable>(scope.Members);
 
             foreach (var member in members)
@@ -158,7 +175,7 @@ namespace Generic.System
             if (target == null)
                 return false;
 
-            // Mendukung implementasi yang berasal dari MonoBehaviour.
+            // Handle Unity's fake-null semantics for destroyed MonoBehaviour implementations.
             return !(target is UnityEngine.Object unityObject)
                    || unityObject != null;
         }
@@ -189,7 +206,7 @@ namespace Generic.System
 
         private void HandleSceneUnloaded(Scene scene)
         {
-            // Scene sudah tidak ada, jadi scope tidak perlu dipertahankan.
+            // Discard the scope once its scene is unloaded.
             _scopes.Remove(scene.handle);
         }
 

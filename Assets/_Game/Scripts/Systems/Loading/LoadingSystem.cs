@@ -7,17 +7,13 @@ using UnityEngine;
 namespace Generic.System
 {
     /// <summary>
-    /// Menginisialisasi semua system. Tidak bergantung pada UI.
-    ///
-    /// - System mendaftar sendiri lewat SystemRegistry (tanpa polling / Find).
-    /// - Satu worker coroutine memproses antrean: batch pertama = initial load,
-    ///   batch berikutnya = late load. Tidak pernah ada dua proses bersamaan.
-    /// - Timeout memakai waktu nyata dan tidak bisa menggantung proses.
+    /// Singleton system that initializes all <see cref="BaseSystemBehaviour"/> instances in priority
+    /// order using a single serialized worker coroutine and real-time per-system timeouts.
     /// </summary>
     public class LoadingSystem : SystemBehaviour<LoadingSystem>
     {
         [Header("Loading Settings")]
-        [Tooltip("<= 0 berarti tanpa timeout.")]
+        [Tooltip("Values less than or equal to 0 disable the timeout.")]
         [SerializeField] private float perObjectTimeoutSeconds = 10f;
 
         private readonly List<BaseSystemBehaviour> _pending = new();
@@ -25,51 +21,59 @@ namespace Generic.System
         private bool _started;
         private bool _workerRunning;
 
-        // Initial loading (untuk loading screen utama)
+        // Initial loading events (for the main loading screen).
+        /// <summary>Raised with normalized initial loading progress in the <c>[0, 1]</c> range.</summary>
         public event Action<float> OnProgressChanged;
+
+        /// <summary>Raised when the initial loading status label changes.</summary>
         public event Action<string> OnStatusChanged;
+
+        /// <summary>Raised once the initial system batch finishes initializing.</summary>
         public event Action OnLoadingComplete;
 
-        // Late loading (system yang muncul setelah initial load)
+        // Late loading events (for systems registered after initial load).
+        /// <summary>Raised when a post-initial batch of late-registered systems begins initializing.</summary>
         public event Action OnLateLoadingStarted;
+
+        /// <summary>Raised when all pending late-loading batches finish.</summary>
         public event Action OnLateLoadingComplete;
 
+        /// <summary>Gets the latest normalized initial loading progress.</summary>
         public float CurrentProgress { get; private set; }
+
+        /// <summary>Gets the latest initial loading status message.</summary>
         public string CurrentStatus { get; private set; }
 
+        /// <summary>Gets whether the initial system batch has completed.</summary>
         public bool IsLoadingComplete { get; private set; }
+
+        /// <summary>Gets whether a late-loading batch is currently active.</summary>
         public bool IsLateLoading { get; private set; }
 
-        /// <summary>True jika masih ada system yang antre atau sedang diproses.</summary>
+        /// <summary>Gets whether the worker is running or systems are waiting to be initialized.</summary>
         public bool IsBusy => _workerRunning || _pending.Count > 0;
 
+        /// <inheritdoc/>
         public override void OnAwake()
         {
-            State = SystemState.Ready; // LoadingSystem tidak menginisialisasi dirinya sendiri.
+            State = SystemState.Ready; // LoadingSystem does not initialize itself.
         }
 
         private void Start()
         {
-            // Snapshot + subscribe dilakukan atomik: semua Awake scene awal
-            // sudah selesai, dan tidak ada system yang terlewat.
-            SystemRegistry.Registered += HandleRegistered;
-            SystemRegistry.Unregistered += HandleUnregistered;
-
-            _started = true;
-
-            foreach (var system in SystemRegistry.Snapshot())
-                HandleRegistered(system);
-
-            EnsureWorker();
+            BeginLoading();
         }
 
+        /// <inheritdoc/>
         public override void OnSystemDestroy()
         {
             SystemRegistry.Registered -= HandleRegistered;
             SystemRegistry.Unregistered -= HandleUnregistered;
         }
 
-        /// <summary>Tunggu sampai initial load selesai dan antrean kosong.</summary>
+        /// <summary>
+        /// Yields until initial loading completes and no systems remain in the queue.
+        /// </summary>
         public IEnumerator WaitUntilIdle()
         {
             while (!IsLoadingComplete || IsBusy)
@@ -88,7 +92,7 @@ namespace Generic.System
 
             _pending.Add(system);
 
-            // Setelah initial load, system baru langsung memicu late batch.
+            // Trigger a late-loading batch immediately for systems arriving after initial load.
             if (_started && IsLoadingComplete)
                 EnsureWorker();
         }
@@ -138,7 +142,7 @@ namespace Generic.System
                     OnLoadingComplete?.Invoke();
                 }
 
-                // Beri kesempatan system yang baru terdaftar masuk batch berikutnya.
+                // Yield one frame so newly registered systems can join the next batch.
                 yield return null;
             }
 
@@ -153,7 +157,7 @@ namespace Generic.System
 
         private List<BaseSystemBehaviour> TakePending()
         {
-            // OrderBy stabil: urutan registrasi dipertahankan untuk Priority yang sama.
+            // OrderBy is stable here: registration order is preserved for equal priorities.
             var batch = _pending
                 .Where(s => s != null)
                 .OrderBy(s => s.Priority)
@@ -171,7 +175,7 @@ namespace Generic.System
         {
             int total = Mathf.Max(systems.Count, 1);
 
-            // Phase 1: OnInitialize (berurutan sesuai Priority).
+            // Phase 1: OnInitialize (ordered by Priority).
             for (int i = 0; i < systems.Count; i++)
             {
                 var system = systems[i];
@@ -190,7 +194,7 @@ namespace Generic.System
                 yield return null;
             }
 
-            // Phase 2: PostInitialize (hanya untuk system yang Ready).
+            // Phase 2: PostInitialize (only for systems that reached Ready).
             if (report)
                 SetStatus("Finalizing...");
 
@@ -240,7 +244,7 @@ namespace Generic.System
                 if (system == null)
                 {
                     StopCoroutine(routine);
-                    yield break; // system dihancurkan saat inisialisasi
+                    yield break; // System was destroyed mid-initialization.
                 }
 
                 if (perObjectTimeoutSeconds > 0f &&
@@ -263,8 +267,7 @@ namespace Generic.System
         }
 
         /// <summary>
-        /// Menjalankan OnInitialize di LoadingSystem (bukan di system itu),
-        /// dengan exception ditangkap per langkah.
+        /// Runs <see cref="BaseSystemBehaviour.OnInitialize"/> under the loader so step exceptions are caught.
         /// </summary>
         private IEnumerator RunGuarded(BaseSystemBehaviour system, InitResult result)
         {
@@ -324,12 +327,15 @@ namespace Generic.System
 
         #endregion
 
-
+        /// <summary>
+        /// Subscribes to <see cref="SystemRegistry"/>, snapshots existing systems, and starts the worker once.
+        /// </summary>
         public void BeginLoading()
         {
             if (_started)
                 return;
 
+            // Snapshot and subscribe together after initial Awakes so no system is missed.
             SystemRegistry.Registered += HandleRegistered;
             SystemRegistry.Unregistered += HandleUnregistered;
 
@@ -340,6 +346,5 @@ namespace Generic.System
 
             EnsureWorker();
         }
-
     }
 }

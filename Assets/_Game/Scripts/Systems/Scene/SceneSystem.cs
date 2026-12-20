@@ -1,4 +1,3 @@
-
 using System;
 using System.Collections;
 using System.Collections.Generic;
@@ -8,17 +7,8 @@ using UnityEngine.SceneManagement;
 namespace Generic.System
 {
     /// <summary>
-    /// Mengelola lifecycle Gameplay Scene dan Menu Scene.
-    ///
-    /// Gameplay:
-    /// - Hanya satu Gameplay Scene aktif.
-    /// - Transisi mengganti Gameplay Scene sebelumnya.
-    /// - Menunggu LoadingSystem menyelesaikan inisialisasi.
-    ///
-    /// Menu:
-    /// - Dikelola secara additive.
-    /// - Tidak mengubah CurrentScene.
-    /// - Dapat berpindah antar Menu Scene tanpa meng-unload Gameplay Scene.
+    /// Singleton system managing gameplay and additive menu scene lifecycles.
+    /// Keeps one active gameplay scene at a time while switching or unloading menu scenes.
     /// </summary>
     public class SceneSystem : SystemBehaviour<SceneSystem>
     {
@@ -28,42 +18,71 @@ namespace Generic.System
 
         private Scene _currentScene;
 
+        /// <summary>
+        /// Gets the currently loaded gameplay scene, or a default invalid <see cref="Scene"/> if none is active.
+        /// </summary>
         public Scene CurrentScene => _currentScene;
 
         private bool _isTransitioning;
 
+        /// <summary>
+        /// Gets whether a gameplay or menu scene transition is currently in progress.
+        /// </summary>
         public bool IsTransitioning => _isTransitioning;
 
+        /// <summary>
+        /// Gets the name of the active gameplay scene, or <see cref="string.Empty"/> if none is valid.
+        /// </summary>
         public string CurrentSceneName =>
             _currentScene.IsValid()
                 ? _currentScene.name
                 : string.Empty;
 
-        // Menyimpan handle Menu Scene yang dikelola SceneSystem.
+        // Tracks handles for menu scenes managed by this system.
         private readonly HashSet<int> _menuSceneHandles = new();
 
         #region Gameplay Events
 
+        /// <summary>Raised when a gameplay scene transition begins, passing the target scene name.</summary>
         public event Action<string> TransitionStarted;
+
+        /// <summary>Raised with normalized transition progress in the <c>[0, 1]</c> range.</summary>
         public event Action<float> ProgressChanged;
+
+        /// <summary>Raised when the transition status message updates.</summary>
         public event Action<string> StatusChanged;
+
+        /// <summary>Raised when a gameplay scene transition finishes, passing the loaded scene name.</summary>
         public event Action<string> TransitionCompleted;
+
+        /// <summary>Raised when a gameplay scene transition fails, passing the target scene name.</summary>
         public event Action<string> TransitionFailed;
 
         #endregion
 
         #region Menu Events
 
+        /// <summary>Raised when an additive menu scene load begins.</summary>
         public event Action<string> MenuSceneLoadStarted;
+
+        /// <summary>Raised when an additive menu scene finishes loading and initializing.</summary>
         public event Action<string> MenuSceneLoadCompleted;
+
+        /// <summary>Raised when an additive menu scene load fails.</summary>
         public event Action<string> MenuSceneLoadFailed;
 
+        /// <summary>Raised when switching between menu scenes begins, passing source and target names.</summary>
         public event Action<string, string> MenuSceneSwitchStarted;
+
+        /// <summary>Raised when switching between menu scenes finishes, passing source and target names.</summary>
         public event Action<string, string> MenuSceneSwitchCompleted;
+
+        /// <summary>Raised when switching between menu scenes fails, passing source and target names.</summary>
         public event Action<string, string> MenuSceneSwitchFailed;
 
         #endregion
 
+        /// <inheritdoc/>
         public override void PostInitialize()
         {
             if (!string.IsNullOrEmpty(initialScene))
@@ -72,6 +91,11 @@ namespace Generic.System
 
         #region Gameplay Scene Management
 
+        /// <summary>
+        /// Replaces the current gameplay scene after <see cref="LoadingSystem"/> finishes initial loading.
+        /// </summary>
+        /// <param name="sceneName">Build-enabled name of the gameplay scene to load.</param>
+        /// <returns><c>true</c> if the transition coroutine started; otherwise <c>false</c>.</returns>
         public bool LoadScene(string sceneName)
         {
             if (_isTransitioning)
@@ -123,7 +147,7 @@ namespace Generic.System
 
             yield return null;
 
-            // Unload Gameplay Scene sebelumnya.
+            // Unload the previous gameplay scene before loading the replacement.
             if (_currentScene.IsValid() && _currentScene.isLoaded)
             {
                 Report(0.05f, "Unloading scene...");
@@ -141,7 +165,7 @@ namespace Generic.System
 
             Report(0.2f);
 
-            // Load Gameplay Scene baru.
+            // Load the new gameplay scene additively so persistent systems remain alive.
             var load = SceneManager.LoadSceneAsync(
                 sceneName,
                 LoadSceneMode.Additive
@@ -203,9 +227,10 @@ namespace Generic.System
         #region Menu Scene Management
 
         /// <summary>
-        /// Memuat Menu Scene secara additive.
-        /// Tidak mengganti Gameplay Scene.
+        /// Loads a menu scene additively without replacing <see cref="CurrentScene"/>.
         /// </summary>
+        /// <param name="sceneName">Build-enabled name of the menu scene to load.</param>
+        /// <returns><c>true</c> if the load coroutine started; otherwise <c>false</c>.</returns>
         public bool LoadMenuScene(string sceneName)
         {
             if (_isTransitioning)
@@ -265,7 +290,7 @@ namespace Generic.System
 
             SceneManager.SetActiveScene(menuScene);
 
-            // Tunggu inisialisasi system dari Menu Scene jika ada.
+            // Wait for systems introduced by the menu scene to finish initializing.
             var loading = LoadingSystem.Instance;
 
             if (loading != null)
@@ -280,8 +305,10 @@ namespace Generic.System
         }
 
         /// <summary>
-        /// Meng-unload Menu Scene yang dikelola SceneSystem.
+        /// Unloads a menu scene tracked by <see cref="SceneSystem"/> and restores gameplay as active if valid.
         /// </summary>
+        /// <param name="sceneName">Name of the managed menu scene to unload.</param>
+        /// <returns><c>true</c> if the unload coroutine started; otherwise <c>false</c>.</returns>
         public bool UnloadMenuScene(string sceneName)
         {
             if (_isTransitioning)
@@ -311,7 +338,7 @@ namespace Generic.System
 
         private IEnumerator UnloadMenuSceneRoutine(Scene menuScene)
         {
-            // Kembalikan Active Scene ke Gameplay jika memungkinkan.
+            // Restore the gameplay scene as active before unloading the overlay menu.
             if (_currentScene.IsValid() && _currentScene.isLoaded)
                 SceneManager.SetActiveScene(_currentScene);
 
@@ -327,9 +354,11 @@ namespace Generic.System
         }
 
         /// <summary>
-        /// Memuat Menu Scene tujuan terlebih dahulu,
-        /// kemudian meng-unload Menu Scene sebelumnya.
+        /// Loads <paramref name="targetScene"/> additively before unloading <paramref name="currentScene"/>.
         /// </summary>
+        /// <param name="currentScene">Name of the currently loaded managed menu scene.</param>
+        /// <param name="targetScene">Build-enabled name of the replacement menu scene.</param>
+        /// <returns><c>true</c> if the switch coroutine started; otherwise <c>false</c>.</returns>
         public bool SwitchMenuScene(
             string currentScene,
             string targetScene)
@@ -390,7 +419,7 @@ namespace Generic.System
                 targetScene
             );
 
-            // Load target terlebih dahulu.
+            // Load the target menu first so the UI stays covered during the swap.
             var load = SceneManager.LoadSceneAsync(
                 targetScene,
                 LoadSceneMode.Additive
@@ -426,7 +455,7 @@ namespace Generic.System
 
             SceneManager.SetActiveScene(target);
 
-            // Pastikan system target selesai diinisialisasi.
+            // Wait for systems in the incoming menu scene before unloading the source.
             var loading = LoadingSystem.Instance;
 
             if (loading != null)
@@ -435,7 +464,7 @@ namespace Generic.System
                     yield return null;
             }
 
-            // Baru unload source setelah target berhasil dimuat.
+            // Unload the source menu only after the target is loaded and ready.
             if (source.IsValid() && source.isLoaded)
             {
                 var unload = SceneManager.UnloadSceneAsync(source);
